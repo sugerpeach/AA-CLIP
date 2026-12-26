@@ -3,7 +3,7 @@ import os
 import urllib
 import warnings
 from typing import Any, Union, List
-from pkg_resources import packaging
+import packaging.version
 
 import torch
 from PIL import Image
@@ -15,7 +15,6 @@ import gzip
 import html
 from functools import lru_cache
 
-import ftfy
 import regex as re
 
 
@@ -60,7 +59,10 @@ def get_pairs(word):
 
 
 def basic_clean(text):
-    text = ftfy.fix_text(text)
+    # 内置模板和类别名均为 ASCII，只有非 ASCII 输入需要额外的文本修复。
+    if not text.isascii():
+        import ftfy
+        text = ftfy.fix_text(text)
     text = html.unescape(html.unescape(text))
     return text.strip()
 

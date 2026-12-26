@@ -7,7 +7,6 @@ import torch
 from torch import nn
 from torch.nn import functional as F
 from torch.utils.checkpoint import checkpoint
-import ipdb
 
 
 # From PyTorch internals
@@ -123,33 +122,14 @@ class Attention(nn.Module):
         self.settings = settings
 
     def forward(self, q_x, k_x, v_x, attn_mask=None):
-        B, N, C = q_x.shape
-        qkv = (
-            self.qkv(q_x)
-            .reshape(B, N, 3, self.num_heads, C // self.num_heads)
-            .permute(2, 0, 3, 1, 4)
-        )
-        q, k, v = qkv[0], qkv[1], qkv[2]
-
-        # original self-attention for the original path
-        attn_ori = (q @ k.transpose(-2, -1)) * self.scale
-        attn_ori = attn_ori.softmax(dim=-1)
-        attn_ori = self.attn_drop(attn_ori)
-
-        # replace k & q by v
-        k = v
-        q = k
-
-        # self-attention, higher temperate for resnets performs better
-        attn = (q @ k.transpose(-2, -1)) * self.scale
-        attn = (attn).softmax(dim=-1)
-        attn = self.attn_drop(attn)
-
-        x_ori = (attn_ori @ v).transpose(1, 2).reshape(B, N, C)
-        x = (attn @ v).transpose(1, 2).reshape(B, N, C)
-        x = self.proj_drop(self.proj(x))
-        x_ori = self.proj_drop(self.proj(x_ori))
-        return [x, attn]
+        # 和 nn.MultiheadAttention 的接口一致，输入是 [tokens, batch, width]。
+        # V-V 注意力应在每张图的 patch 之间计算。
+        n, batch, width = q_x.shape
+        v = self.qkv(q_x).chunk(3, dim=-1)[2]
+        v = v.reshape(n, batch, self.num_heads, -1).permute(1, 2, 0, 3)
+        attn = self.attn_drop(((v @ v.transpose(-2, -1)) * self.scale).softmax(dim=-1))
+        x = (attn @ v).permute(2, 0, 1, 3).reshape(n, batch, width)
+        return self.proj_drop(self.proj(x)), attn
 
 
 class AttentionalPooler(nn.Module):

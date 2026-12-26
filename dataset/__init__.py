@@ -1,10 +1,9 @@
 import os
 import json
 import math
-import random
+from pathlib import Path
 import torch
 from torch.utils.data import Dataset
-from utils import AddGaussianNoise
 from torchvision import transforms
 from PIL import Image
 from .constants import CLASS_NAMES, DATA_PATH, DOMAINS
@@ -39,7 +38,6 @@ class BaseDataset(Dataset):
         ]
 
         transform_x = []
-        # transform_x.append(AddGaussianNoise(std=1, p=0.7))
         if not text:
             transform_x.append(
                 transforms.RandomApply([transforms.ColorJitter(brightness=0.5)], p=0.7)
@@ -114,6 +112,7 @@ class BaseSingleClassDataset(Dataset):
     ):
 
         assert class_name is not None, "class_name should be provided"
+        self.class_name = class_name
         self.data_path = data_path
         self.img_size = img_size
         self.meta = []
@@ -179,34 +178,30 @@ def get_dataset(
     shot: int = -1,
     stage: str = "train",
     logger=None,
+    data_root=None,
 ):
+    metadata = Path(__file__).parent / "metadata" / dataset_name
     if "Med" not in dataset_name:
         assert dataset_name in DATA_PATH, (
             f"Dataset {dataset_name} not found; available datasets: {list(DATA_PATH.keys())}"
         )
 
     if stage == "train":
-        if training_mode == "few_shot":
-            assert shot > 0, "shot should be positive"
-            meta_path = os.path.join(
-                "./dataset/metadata", dataset_name, f"{shot}-shot.jsonl"
-            )
-        else:
-            meta_path = os.path.join(
-                "./dataset/metadata", dataset_name, "full-shot.jsonl"
-            )
-
-        data_path = DATA_PATH[dataset_name.split("-")[0]]
+        if training_mode == "few_shot" and shot <= 0:
+            raise ValueError("shot must be positive for few_shot")
+        name = f"{shot}-shot.jsonl" if training_mode == "few_shot" else "full-shot.jsonl"
+        meta_path = str(metadata / name)
+        data_path = data_root or DATA_PATH[dataset_name.split("-")[0]]
         text_dataset = BaseDataset(data_path, meta_path, img_size, text=True)
         image_dataset = BaseDataset(data_path, meta_path, img_size, text=False)
         return text_dataset, image_dataset
     elif stage == "test":
-        meta_path = os.path.join("./dataset/metadata", dataset_name, "full-shot.jsonl")
+        meta_path = str(metadata / "full-shot.jsonl")
         class_names = CLASS_NAMES[dataset_name]
         datasets = {}
         for class_name in class_names:
             image_dataset = BaseSingleClassDataset(
-                data_path=DATA_PATH[dataset_name],
+                data_path=data_root or DATA_PATH[dataset_name],
                 meta_path=meta_path,
                 img_size=img_size,
                 class_name=class_name,
@@ -216,11 +211,11 @@ def get_dataset(
         return datasets
     elif stage == "visualize":
         class_names = CLASS_NAMES[dataset_name]
-        meta_path = os.path.join("./dataset/metadata", dataset_name, "full-shot.jsonl")
+        meta_path = str(metadata / "full-shot.jsonl")
         datasets = {}
         for class_name in class_names:
             image_dataset = BaseSingleClassDataset(
-                data_path=DATA_PATH[dataset_name],
+                data_path=data_root or DATA_PATH[dataset_name],
                 meta_path=meta_path,
                 img_size=img_size,
                 class_name=class_name,
