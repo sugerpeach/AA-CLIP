@@ -77,8 +77,14 @@ def normalize(scores):
 
 
 def metrics_eval(masks, labels, maps, scores, domain):
-    peak = normalize(maps.max(axis=(1, 2)))
-    image_scores = (peak + normalize(scores)) / 2 if domain == "Industrial" else peak
+    # 与官方一致，在同一类别的所有图像和像素上统一归一化，再取每张图的峰值。
+    if maps.max() != 1:
+        maps = normalize(maps)
+    if scores.max() != 1:
+        scores = normalize(scores)
+
+    peak = maps.max(axis=(1, 2))
+    image_scores = peak if domain == "Medical" else 0.5 * peak + 0.5 * scores
 
     def metrics(target, prediction):
         target, prediction = target.ravel(), prediction.ravel()
