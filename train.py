@@ -2,6 +2,7 @@
 
 import argparse
 import logging
+from collections import Counter
 from copy import deepcopy
 
 import torch
@@ -74,7 +75,10 @@ def restore(args, stage, adapter, optimizer, scheduler=None):
     adapter.load_state_dict(state[f"{stage}_adapter"])
     optimizer.load_state_dict(state[f"{stage}_optimizer"])
     if scheduler is not None and "scheduler" in state:
-        scheduler.load_state_dict(state["scheduler"])
+        schedule = state["scheduler"].copy()
+        # MultiStepLR 在运行时需要 Counter 的缺省计数和 elements() 方法。
+        schedule["milestones"] = Counter(schedule["milestones"])
+        scheduler.load_state_dict(schedule)
     logging.info("Resumed %s after epoch %d", path, state["epoch"])
     return state["epoch"]
 
@@ -87,7 +91,10 @@ def save_checkpoint(args, stage, epoch, adapter, optimizer, scheduler=None):
         f"{stage}_optimizer": optimizer.state_dict(),
     }
     if scheduler is not None:
-        state["scheduler"] = scheduler.state_dict()
+        schedule = scheduler.state_dict()
+        # 旧版 PyTorch 的 weights_only 加载器只支持普通字典。
+        schedule["milestones"] = dict(schedule["milestones"])
+        state["scheduler"] = schedule
         torch.save(state, args.save_path / f"image_adapter_{epoch}.pth")
     path = args.save_path / f"{stage}_adapter.pth"
     tmp = path.with_suffix(".tmp")

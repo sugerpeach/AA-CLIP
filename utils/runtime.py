@@ -1,7 +1,9 @@
 """训练与测试共用的模型配置、设备及日志。"""
 
 import logging
+import pickle
 import random
+from collections import Counter
 from pathlib import Path
 
 import numpy as np
@@ -64,4 +66,26 @@ def build_model(args, device):
 
 
 def load_checkpoint(path):
-    return torch.load(path, map_location="cpu", weights_only=True)
+    """兼容旧的 MultiStepLR 断点，始终使用受限加载器。"""
+    if hasattr(torch.serialization, "safe_globals"):
+        with torch.serialization.safe_globals([Counter]):
+            return torch.load(path, map_location="cpu", weights_only=True)
+
+    try:
+        return torch.load(path, map_location="cpu", weights_only=True)
+    except pickle.UnpicklingError as error:
+        if "Unsupported class collections.Counter" not in str(error):
+            raise
+
+    # 旧版 PyTorch 没有 safe_globals，仅在重试期间允许这一种类型。
+    from torch import _weights_only_unpickler
+
+    allowed = _weights_only_unpickler._get_allowed_globals()
+    key = "collections.Counter"
+    if key in allowed:
+        return torch.load(path, map_location="cpu", weights_only=True)
+    allowed[key] = Counter
+    try:
+        return torch.load(path, map_location="cpu", weights_only=True)
+    finally:
+        del allowed[key]
